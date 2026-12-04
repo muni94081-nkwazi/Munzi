@@ -66,3 +66,22 @@ model Store {
   @@index([status])
   @@map("stores")
 }
+
+model SellerCommissionOverride {
+  id                    String    @id @default(cuid())
+  sellerId              String    @map("seller_id")
+  categoryId            String?   @map("category_id")
+  tier                  String?
+  commissionRatePercent Float     @map("commission_rate_percent")
+  reason                String?
+  approvedBy            String    @map("approved_by")
+  isActive              Boolean   @default(true) @map("is_active")
+  effectiveFrom         DateTime  @default(now()) @map("effective_from")
+  effectiveUntil        DateTime? @map("effective_until")
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
+
+  @@index([sellerId, categoryId, isActive])
+  @@index([sellerId, isActive])
+  @@map("seller_commission_overrides")
+}

@@ -149,6 +149,40 @@ function isAdmin(roles?: string[]): boolean {
 }
 
 /**
+ * Convert an internal offer record into a public sanitized representation.
+ * Reuses `toPublicBuyBoxOffer()` so sellerSku, raw stock, reserved counts,
+ * and internal seller/Buy Box metrics are never leaked to public callers.
+ */
+export function toPublicOffer(offer: any, includeUpdatedAt = false) {
+  const base = toPublicBuyBoxOffer(offer);
+  if (!base) return null;
+
+  const publicOffer: Record<string, any> = {
+    id:             base.id,
+    productId:      base.productId,
+    variantId:      base.variantId,
+    sellerId:       base.sellerId,
+    price:          base.price,
+    compareAtPrice: base.compareAtPrice,
+    currency:       base.currency,
+    condition:      base.condition,
+    conditionNote:  base.conditionNote,
+    moq:            base.moq,
+    wholesaleTiers: base.wholesaleTiers,
+    isBuyBoxWinner: base.isBuyBoxWinner,
+    status:         offer.status,
+    isInStock:      base.inStock,
+    createdAt:      base.createdAt,
+  };
+
+  if (includeUpdatedAt && offer.updatedAt !== undefined) {
+    publicOffer.updatedAt = offer.updatedAt;
+  }
+
+  return publicOffer;
+}
+
+/**
  * Recalculate and update aggregated offer pricing and count on the canonical Product.
  */
 export async function refreshProductOfferProjections(productId: string, client: any = prisma): Promise<void> {
@@ -466,25 +500,80 @@ export async function getOfferById(offerId: string, actorId?: string, actorRoles
     return offer;
   }
 
-  // Public Sanitized Representation
+  return toPublicOffer(offer, true);
+}
+
+/**
+ * Internal operational lookup for service-to-service callers (cart, checkout, order).
+ *
+ * Unlike `getOfferById()`, this bypasses public sanitization so authorized internal
+ * services receive exact `stock`, `reserved`, `availableStock`, `sellerSku`,
+ * `product.category.commissionFeePercent`, and `variant.weightKg`.
+ * Must ONLY be mounted behind `requireInternalCaller` (`svc` claim enforced).
+ */
+export async function getInternalOfferById(offerId: string) {
+  const offer = await prisma.productOffer.findUnique({
+    where: { id: offerId },
+    include: {
+      product: {
+        select: {
+          id:         true,
+          name:       true,
+          slug:       true,
+          status:     true,
+          categoryId: true,
+          currency:   true,
+          images:     true,
+          category: {
+            select: {
+              id:                   true,
+              slug:                 true,
+              name:                 true,
+              commissionFeePercent: true,
+            },
+          },
+        },
+      },
+      variant: {
+        select: {
+          id:         true,
+          sku:        true,
+          attributes: true,
+          weightKg:   true,
+          length:     true,
+          width:      true,
+          height:     true,
+          active:     true,
+        },
+      },
+    },
+  });
+
+  if (!offer) return null;
+
+  const stock = Number(offer.stock);
+  const reserved = Number(offer.reserved);
+
   return {
-    id:             offer.id,
-    productId:      offer.productId,
-    variantId:      offer.variantId,
-    sellerId:       offer.sellerId,
-    sellerSku:      offer.sellerSku,
-    price:          offer.price,
-    compareAtPrice: offer.compareAtPrice,
-    currency:       offer.currency,
-    condition:      offer.condition,
-    conditionNote:  offer.conditionNote,
-    moq:            offer.moq,
-    wholesaleTiers: offer.wholesaleTiers,
-    isBuyBoxWinner: offer.isBuyBoxWinner,
-    status:         offer.status,
-    isInStock:      (offer.stock - offer.reserved) > 0,
-    createdAt:      offer.createdAt,
-    updatedAt:      offer.updatedAt,
+    ...offer,
+    price:             Number(offer.price),
+    compareAtPrice:    offer.compareAtPrice !== null && offer.compareAtPrice !== undefined ? Number(offer.compareAtPrice) : null,
+    stock,
+    reserved,
+    availableStock:    Math.max(0, stock - reserved),
+    moq:               Number(offer.moq || 1),
+    product: offer.product
+      ? {
+          ...offer.product,
+          thumbnail: offer.product.images?.[0] ?? null,
+          category: offer.product.category
+            ? {
+                ...offer.product.category,
+                commissionFeePercent: Number(offer.product.category.commissionFeePercent),
+              }
+            : null,
+        }
+      : null,
   };
 }
 
@@ -544,7 +633,6 @@ export async function listPublicOffers(params: {
         productId:      true,
         variantId:      true,
         sellerId:       true,
-        sellerSku:      true,
         price:          true,
         compareAtPrice: true,
         currency:       true,
@@ -566,24 +654,7 @@ export async function listPublicOffers(params: {
     page,
     limit,
     totalPages: Math.ceil(total / limit),
-    offers: offers.map((o: any) => ({
-      id:             o.id,
-      productId:      o.productId,
-      variantId:      o.variantId,
-      sellerId:       o.sellerId,
-      sellerSku:      o.sellerSku,
-      price:          o.price,
-      compareAtPrice: o.compareAtPrice,
-      currency:       o.currency,
-      condition:      o.condition,
-      conditionNote:  o.conditionNote,
-      moq:            o.moq,
-      wholesaleTiers: o.wholesaleTiers,
-      isBuyBoxWinner: o.isBuyBoxWinner,
-      status:         o.status,
-      isInStock:      (o.stock - o.reserved) > 0,
-      createdAt:      o.createdAt,
-    })),
+    offers: offers.map((o: any) => toPublicOffer(o)),
   };
 }
 

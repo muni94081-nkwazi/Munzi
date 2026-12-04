@@ -198,6 +198,24 @@ export async function publicGet(req: Request, res: Response) {
   }
 }
 
+/**
+ * GET /api/v1/internal/offers/:id
+ * Internal service-to-service offer contract returning operational inventory,
+ * SKU, variant physical dimensions/weight, and category commission rate.
+ */
+export async function internalGet(req: Request, res: Response) {
+  try {
+    const offer = await offerService.getInternalOfferById(req.params.id);
+    if (!offer) {
+      res.status(404).json({ success: false, message: 'Offer not found' });
+      return;
+    }
+    res.status(200).json({ success: true, data: offer });
+  } catch (error) {
+    fail(res, error);
+  }
+}
+
 // ── Admin Endpoints ───────────────────────────────────────────────────────────
 
 /**

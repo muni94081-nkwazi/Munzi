@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import express from 'express';
 import { internalCors } from '../../../shared/http/internal-cors.js';
-import { requireRole, optionalAuth } from '../../../shared/http/service-auth.middleware.js';
+import { requireRole, optionalAuth, requireInternalCaller } from '../../../shared/http/service-auth.middleware.js';
 import multer from 'multer';
 
 // ── Controllers ───────────────────────────────────────────────────────────────
@@ -127,6 +127,9 @@ app.get   ('/api/v1/offers/:id',                              optionalAuth, offe
 app.get   ('/api/v1/public/offers/:id',                       optionalAuth, offerController.publicGet);
 app.get   ('/api/v1/products/:id/buybox',                     offerController.getBuyBoxForProduct);
 app.get   ('/api/v1/products/variants/:variantId/buybox',     offerController.getBuyBoxForVariant);
+
+// ── Internal Service Routes (never mounted on api-gateway) ────────────────────
+app.get   ('/api/v1/internal/offers/:id', requireInternalCaller, offerController.internalGet);
 
 // ── Review Routes ─────────────────────────────────────────────────────────────
 

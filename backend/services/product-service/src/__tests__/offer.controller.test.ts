@@ -24,6 +24,7 @@ const mockOfferService = {
   updateOffer:                jest.fn<(...args: any[]) => any>(),
   deleteOffer:                jest.fn<(...args: any[]) => any>(),
   getOfferById:               jest.fn<(...args: any[]) => any>(),
+  getInternalOfferById:       jest.fn<(...args: any[]) => any>(),
   listPublicOffers:           jest.fn<(...args: any[]) => any>(),
   listSellerOffers:           jest.fn<(...args: any[]) => any>(),
   listAdminOffers:            jest.fn<(...args: any[]) => any>(),
@@ -302,6 +303,42 @@ describe('offerController public endpoints', () => {
     expect(jsonSpy).toHaveBeenCalledWith(
       expect.objectContaining({ success: false, message: 'Offer not found or not available' }),
     );
+  });
+
+  it('internalGet returns 200 with full internal offer contract', async () => {
+    const { req, res, statusSpy, jsonSpy } = mockReqRes({
+      params: { id: 'off-int-1' },
+    });
+
+    const internalPayload = {
+      id: 'off-int-1',
+      sellerSku: 'SKU-INT-1',
+      stock: 40,
+      reserved: 5,
+      availableStock: 35,
+      product: { id: 'prod-1', categoryId: 'cat-1', category: { commissionFeePercent: 10 } },
+      variant: { id: 'var-1', sku: 'V-1', weightKg: 1.2 },
+    };
+    mockOfferService.getInternalOfferById.mockResolvedValueOnce(internalPayload);
+
+    await offerController.internalGet(req as Request, res as Response);
+
+    expect(mockOfferService.getInternalOfferById).toHaveBeenCalledWith('off-int-1');
+    expect(statusSpy).toHaveBeenCalledWith(200);
+    expect(jsonSpy).toHaveBeenCalledWith({ success: true, data: internalPayload });
+  });
+
+  it('internalGet returns 404 when offer is missing', async () => {
+    const { req, res, statusSpy, jsonSpy } = mockReqRes({
+      params: { id: 'off-missing' },
+    });
+
+    mockOfferService.getInternalOfferById.mockResolvedValueOnce(null);
+
+    await offerController.internalGet(req as Request, res as Response);
+
+    expect(statusSpy).toHaveBeenCalledWith(404);
+    expect(jsonSpy).toHaveBeenCalledWith({ success: false, message: 'Offer not found' });
   });
 });
 

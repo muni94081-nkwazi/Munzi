@@ -57,10 +57,13 @@ export interface PublicBuyBoxResult {
 }
 
 // ── Condition Weighting ───────────────────────────────────────────────────────
+//
+// Keys must match the canonical ProductCondition Prisma enum exactly.
+// Legacy aliases (e.g. LIKE_NEW) were removed in Gate 3G.3 remediation;
+// the canonical value is USED_LIKE_NEW.
 
 export const CONDITION_WEIGHTS: Record<string, number> = {
   NEW:           150,
-  LIKE_NEW:      100,
   USED_LIKE_NEW: 100,
   REFURBISHED:   80,
   OPEN_BOX:      80,
@@ -88,13 +91,14 @@ export const CONDITION_WEIGHTS: Record<string, number> = {
  * [ROADMAP NOTE]: Fulfillment speed (delivery SLA / dispatch window) is not yet
  * factored into scoring.
  *
- * [GATE 3G MIGRATION NOTE]: The PostgreSQL partial unique index:
- *   CREATE UNIQUE INDEX "idx_product_offer_single_buybox_winner"
+ * [GATE 3G MIGRATION NOTE]: Enforced at both runtime (variant-keyed mutex
+ * serialization, transactional execution, and PostgreSQL row/advisory locking)
+ * and database level via the partial unique index in migration
+ * `20261128000000_buybox_single_winner_idx`:
+ *   CREATE UNIQUE INDEX IF NOT EXISTS "idx_product_offer_single_buybox_winner"
  *   ON "ProductOffer" ("variantId")
  *   WHERE "isBuyBoxWinner" = true;
- * is documented for formal application during Gate 3G (Stage 2 & 3 Migration & Backfill).
- * In Gate 3B.1, single-winner integrity is strictly enforced at runtime via variant-keyed
- * mutex serialization, transactional execution, and PostgreSQL row/advisory locking.
+ * Promotion/demotion updates always demote prior winners before promoting the new winner.
  */
 export function calculateBuyBoxScore(
   offer: {

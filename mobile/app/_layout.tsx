@@ -11,7 +11,7 @@ import { Inter_400Regular } from '@expo-google-fonts/inter/400Regular';
 import { Inter_500Medium } from '@expo-google-fonts/inter/500Medium';
 import { Inter_600SemiBold } from '@expo-google-fonts/inter/600SemiBold';
 import { Inter_700Bold } from '@expo-google-fonts/inter/700Bold';
-import { Text, View } from 'react-native';
+import { Image, Text, View } from 'react-native';
 import { store, subscribeUiPersistence, hydrateUiPreferences } from '@/store';
 import { useAppSelector } from '@/store/hooks';
 import { selectHasBootstrapped } from '@/store/auth.slice';
@@ -97,13 +97,24 @@ function AppRoot() {
 
   const hasBootstrapped = useAppSelector(selectHasBootstrapped);
 
+  // Once the JS app is ready, hide the native splash and show our branded
+  // in-app splash while authentication/app state finishes bootstrapping.
   useEffect(() => {
-    if (hasBootstrapped) {
-      SplashScreen.hideAsync();
-    }
-  }, [hasBootstrapped]);
+    void SplashScreen.hideAsync();
+  }, []);
 
-  if (!hasBootstrapped) return null;
+  if (!hasBootstrapped) {
+    return (
+      <View style={{ flex: 1, backgroundColor: '#69B5D3', alignItems: 'center', justifyContent: 'center' }}>
+        <Image
+          source={require('../assets/images/splash.png')}
+          resizeMode="contain"
+          style={{ width: 260, height: 260 }}
+          accessibilityLabel="MUNI"
+        />
+      </View>
+    );
+  }
 
   return (
     <Stack screenOptions={{ headerShown: false }}>

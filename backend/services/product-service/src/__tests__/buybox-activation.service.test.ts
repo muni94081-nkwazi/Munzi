@@ -16,6 +16,8 @@ const {
   evaluateBuyBoxForVariant,
   toPublicBuyBoxOffer,
   toPublicBuyBoxResult,
+  CONDITION_WEIGHTS,
+  calculateBuyBoxScore,
 } = await import('../services/buybox.service.js');
 const { activateBuyBoxAndRefreshProjections } = await import(
   '../services/buybox-activation.service.js'
@@ -339,5 +341,48 @@ describe('Gate 3G.3 — Buy Box Activation, Projections & Schema Alignment', () 
       'FOR_PARTS',
     ]);
     expect(inventoryValues).toEqual(productValues);
+  });
+
+  it('aligns CONDITION_WEIGHTS strictly with canonical ProductCondition values and removes legacy LIKE_NEW', () => {
+    const productSchema = fs.readFileSync(
+      path.resolve(__dirname, '../../prisma/schema.prisma'),
+      'utf8',
+    );
+    const match = productSchema.match(/enum ProductCondition \{([\s\S]*?)\}/);
+    expect(match).not.toBeNull();
+    const canonicalValues = match![1]
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0 && !line.startsWith('//'));
+
+    expect(Object.prototype.hasOwnProperty.call(CONDITION_WEIGHTS, 'LIKE_NEW')).toBe(false);
+    expect(Object.keys(CONDITION_WEIGHTS).sort()).toEqual([...canonicalValues].sort());
+    expect(CONDITION_WEIGHTS.USED_LIKE_NEW).toBe(100);
+
+    const { breakdown: legacyBreakdown } = calculateBuyBoxScore(
+      { price: 1000, stock: 10, reserved: 0, condition: 'LIKE_NEW' },
+      1000,
+    );
+    expect(legacyBreakdown.conditionScore).toBe(0);
+
+    const { breakdown: canonicalBreakdown } = calculateBuyBoxScore(
+      { price: 1000, stock: 10, reserved: 0, condition: 'USED_LIKE_NEW' },
+      1000,
+    );
+    expect(canonicalBreakdown.conditionScore).toBe(100);
+  });
+
+  it('includes non-destructive partial unique index migration enforcing at most one Buy Box winner per variant', () => {
+    const migrationPath = path.resolve(
+      __dirname,
+      '../../prisma/migrations/20261128000000_buybox_single_winner_idx/migration.sql',
+    );
+    expect(fs.existsSync(migrationPath)).toBe(true);
+    const sql = fs.readFileSync(migrationPath, 'utf8');
+    expect(sql).toContain('CREATE UNIQUE INDEX IF NOT EXISTS "idx_product_offer_single_buybox_winner"');
+    expect(sql).toContain('ON "ProductOffer" ("variantId")');
+    expect(sql).toContain('WHERE "isBuyBoxWinner" = true');
+    expect(sql.toUpperCase()).not.toContain('DROP ');
+    expect(sql.toUpperCase()).not.toContain('TRUNCATE ');
   });
 });

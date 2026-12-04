@@ -55,6 +55,7 @@ const {
   updateOffer,
   deleteOffer,
   getOfferById,
+  getInternalOfferById,
   listPublicOffers,
   listSellerOffers,
   adminModerateOffer,
@@ -539,6 +540,137 @@ describe('listPublicOffers & getOfferById — Public Sanitization', () => {
     const ownerOffer = await getOfferById('off-001', 'seller-alpha', ['ROLE_SELLER']);
     expect(ownerOffer).toBeDefined();
     expect(ownerOffer?.status).toBe('INACTIVE');
+    expect((ownerOffer as any)?.sellerSku).toBe('ALPHA-IPH15-128');
+    expect((ownerOffer as any)?.stock).toBe(20);
+  });
+
+  it('strips sellerSku, stock, reserved, and lowStockThreshold from listPublicOffers responses and Prisma select', async () => {
+    mockPrisma.productOffer.count.mockResolvedValueOnce(1);
+    mockPrisma.productOffer.findMany.mockResolvedValueOnce([
+      {
+        id:                'off-pub-1',
+        productId:         'prod-1',
+        variantId:         'var-1',
+        sellerId:          'seller-a',
+        sellerSku:         'SECRET-SELLER-SKU',
+        price:             10000,
+        compareAtPrice:    12000,
+        currency:          'UGX',
+        condition:         'NEW',
+        conditionNote:     null,
+        moq:               1,
+        wholesaleTiers:    null,
+        isBuyBoxWinner:    true,
+        status:            'ACTIVE',
+        stock:             15,
+        reserved:          3,
+        lowStockThreshold: 5,
+        createdAt:         new Date(),
+      },
+    ]);
+
+    const result = await listPublicOffers({ productId: 'prod-1' });
+
+    expect(result.offers).toHaveLength(1);
+    const pub = result.offers[0]!;
+    expect(pub.isInStock).toBe(true);
+    expect((pub as any).sellerSku).toBeUndefined();
+    expect((pub as any).stock).toBeUndefined();
+    expect((pub as any).reserved).toBeUndefined();
+    expect((pub as any).lowStockThreshold).toBeUndefined();
+
+    // Ensure sellerSku is not even selected in the public Prisma query
+    const findManyCall = mockPrisma.productOffer.findMany.mock.calls[0]![0] as any;
+    expect(findManyCall.select.sellerSku).toBeUndefined();
+  });
+
+  it('strips sellerSku, stock, reserved, and lowStockThreshold from public getOfferById while preserving admin/owner access', async () => {
+    mockPrisma.productOffer.findUnique.mockResolvedValueOnce(
+      makeOffer({
+        id:                'off-pub-2',
+        status:            'ACTIVE',
+        sellerId:          'seller-alpha',
+        sellerSku:         'PRIVATE-ALPHA-SKU',
+        stock:             10,
+        reserved:          2,
+        lowStockThreshold: 5,
+      }),
+    );
+
+    const publicOffer = await getOfferById('off-pub-2', 'other-buyer', ['ROLE_CUSTOMER']);
+    expect(publicOffer).not.toBeNull();
+    expect((publicOffer as any).isInStock).toBe(true);
+    expect((publicOffer as any).sellerSku).toBeUndefined();
+    expect((publicOffer as any).stock).toBeUndefined();
+    expect((publicOffer as any).reserved).toBeUndefined();
+    expect((publicOffer as any).lowStockThreshold).toBeUndefined();
+
+    mockPrisma.productOffer.findUnique.mockResolvedValueOnce(
+      makeOffer({
+        id:        'off-pub-2',
+        status:    'ACTIVE',
+        sellerId:  'seller-alpha',
+        sellerSku: 'PRIVATE-ALPHA-SKU',
+        stock:     10,
+        reserved:  2,
+      }),
+    );
+
+    const adminOffer = await getOfferById('off-pub-2', 'admin-1', ['ROLE_ADMIN']);
+    expect(adminOffer).not.toBeNull();
+    expect((adminOffer as any).sellerSku).toBe('PRIVATE-ALPHA-SKU');
+    expect((adminOffer as any).stock).toBe(10);
+    expect((adminOffer as any).reserved).toBe(2);
+  });
+
+  it('getInternalOfferById returns operational stock, reserved, sellerSku, variant weight, and category commission', async () => {
+    mockPrisma.productOffer.findUnique.mockResolvedValueOnce(
+      makeOffer({
+        id:             'off-internal-1',
+        status:         'ACTIVE',
+        sellerId:       'seller-alpha',
+        sellerSku:      'INT-SKU-001',
+        price:          '250000',
+        compareAtPrice: '300000',
+        stock:          25,
+        reserved:       7,
+        moq:            2,
+        wholesaleTiers: [{ minQuantity: 5, unitPrice: 220000 }],
+        product: {
+          ...makeCanonicalProduct({
+            categoryId: 'cat-phones',
+            images:     ['https://cdn.example/phone.jpg'],
+            category:   {
+              id:                   'cat-phones',
+              slug:                 'phones',
+              name:                 'Phones',
+              commissionFeePercent: '8.50',
+            },
+          }),
+        },
+        variant: {
+          ...makeVariant({ weightKg: 0.45, length: 15, width: 8, height: 2 }),
+        },
+      }),
+    );
+
+    const internalOffer = await getInternalOfferById('off-internal-1');
+    expect(internalOffer).not.toBeNull();
+    expect(internalOffer!.sellerSku).toBe('INT-SKU-001');
+    expect(internalOffer!.stock).toBe(25);
+    expect(internalOffer!.reserved).toBe(7);
+    expect(internalOffer!.availableStock).toBe(18);
+    expect(internalOffer!.price).toBe(250000);
+    expect(internalOffer!.compareAtPrice).toBe(300000);
+    expect(internalOffer!.product?.thumbnail).toBe('https://cdn.example/phone.jpg');
+    expect(internalOffer!.product?.category?.commissionFeePercent).toBe(8.5);
+    expect(internalOffer!.variant?.weightKg).toBe(0.45);
+  });
+
+  it('getInternalOfferById returns null when offer does not exist', async () => {
+    mockPrisma.productOffer.findUnique.mockResolvedValueOnce(null);
+    const result = await getInternalOfferById('off-missing');
+    expect(result).toBeNull();
   });
 });
 
